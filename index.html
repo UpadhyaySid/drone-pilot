@@ -1,0 +1,619 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Drone Pilot</title>
+<meta name="claude:search" content="Drone Pilot is a browser flight game where you drive a quadrotor through rings in a dusk canyon of pillars and land it on a pad, while a smart autopilot keeps it steady. You can add cargo, damage a rotor or call a gust of wind and watch the drone cope, with wind streaks, a hanging crate and a smoking rotor shown in 3D. A Learn tab explains the autopilot's safety bubble in plain words with a small animation, and a Lab tab has sliders and live graphs.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#1b1210;--panel:#241815;--line:#3b2a24;--ink:#f6ece6;--dim:#c9b3a8;--sky:#9be7ff;--coral:#ff7a59;--gold:#ffd27a;--ok:#9fe0b0}
+:root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Chakra Petch",Inter,sans-serif;margin:0;line-height:1.05}
+button{font:600 15px Inter,sans-serif;color:var(--ink);background:#3a2620;border:1px solid #5a3d33;border-radius:10px;min-height:44px;padding:6px 14px;cursor:pointer}
+button:hover{background:#4a3028}button:focus-visible,input:focus-visible,.view:focus-visible{outline:2px solid var(--sky);outline-offset:2px}
+button.on{background:var(--coral);border-color:var(--coral);color:#1b1210}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.st.eq .m{overflow-x:auto;overflow-y:hidden;padding:3px 0;color:var(--ink)}
+.st.eq .m .katex-html{white-space:nowrap}
+.st.eq .n{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--coral);color:#1b1210;font:700 14px Inter,sans-serif;margin-right:6px;vertical-align:2px}
+.st.eq .v{white-space:pre-line;margin-top:6px;font:600 13px/1.45 ui-monospace,Menlo,monospace;color:var(--gold)}
+.small{font-size:13px;color:var(--dim)}
+.katex{font-size:1.02em}
+</style>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js" onload="renderMathInElement(document.getElementById('sLab'),{delimiters:[{left:'$',right:'$',display:false}],throwOnError:false})"></script>
+</head>
+<body>
+
+<style>
+header{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;padding:12px max(16px,2vw) 10px;border-bottom:1px solid var(--line)}
+header h1{font-size:clamp(28px,3.4vw,40px);color:var(--gold)}
+header p{margin:0;color:var(--dim)}
+.app{display:grid;grid-template-columns:minmax(0,1fr) 360px;height:calc(100% - 66px)}
+.stage{display:grid;grid-template-rows:minmax(0,1fr) 0;border-right:1px solid var(--line)}
+body.lab .stage{grid-template-rows:minmax(0,1fr) 150px}
+.view{position:relative;overflow:hidden;background:linear-gradient(#3b2f5c,#c9745a 62%,#e8a46a);outline:none}
+#gl{position:absolute;inset:0;width:100%;height:100%;display:block}
+.hud{position:absolute;left:12px;top:10px;right:12px;display:flex;gap:8px;pointer-events:none;flex-wrap:wrap}
+.chip{background:rgba(27,18,16,.8);border:1px solid var(--line);border-radius:10px;padding:6px 10px;font-size:14px}
+.chip b{font-family:"Chakra Petch",sans-serif;font-size:20px;color:var(--gold)}
+.chip.fx{display:none;border-color:var(--coral);color:var(--coral);font-weight:600}
+.chip.fx.show{display:block}
+#msg{position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);font:700 clamp(24px,3.2vw,36px) "Chakra Petch",sans-serif;text-align:center;text-shadow:0 2px 12px #000;pointer-events:none;opacity:0;transition:opacity .3s}
+#msg small{display:block;font:16px Inter,sans-serif;color:#f1ddd2;margin-top:6px}
+#hint{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);background:rgba(27,18,16,.82);border:1px solid var(--line);border-radius:12px;padding:8px 14px;font-size:15px;pointer-events:none;transition:opacity .5s}
+.pad{position:absolute;bottom:12px;left:12px;display:none;grid-template-columns:repeat(3,50px);gap:6px}
+.pad button{min-height:50px;padding:0;font-size:18px;background:rgba(36,24,21,.8)}
+.pad2{left:auto;right:12px;grid-template-columns:50px}
+@media (hover:none){.pad{display:grid}#hint{display:none}}
+#chart{width:100%;height:100%;display:block;background:#160e0c}
+</style>
+<div id="top"><header><h1>Drone Pilot</h1><p>Drive the drone through the canyon. Its autopilot keeps it steady, without ever being told its weight or the wind.</p></header></div>
+
+<div class="app">
+<div class="stage">
+  <div class="view" id="view" tabindex="0" aria-label="Flight view: click, then drive with W A S D, R and F">
+    <canvas id="gl"></canvas>
+    <div class="hud">
+      <div class="chip">Ring <b id="hGate">1/4</b></div>
+      <div class="chip">Time <b id="hTime">0.0</b> s</div>
+      <div class="chip">Height <b id="hHgt">0.0</b> m</div>
+      <div class="chip">Lean <b id="hTilt">0</b>°</div>
+      <div class="chip fx" id="fxWind">Gust!</div>
+      <div class="chip fx" id="fxLoad">Carrying cargo</div>
+      <div class="chip fx" id="fxFault">Rotor damaged</div>
+    </div>
+    <div id="msg"></div>
+    <div id="hint">Click here, then drive with <b>W A S D</b> · climb <b>R</b> · descend <b>F</b></div>
+    <div class="pad" id="pad1">
+      <span></span><button data-k="w" aria-label="Forward">▲</button><span></span>
+      <button data-k="a" aria-label="Left">◀</button><button data-k="s" aria-label="Back">▼</button><button data-k="d" aria-label="Right">▶</button>
+    </div>
+    <div class="pad pad2" id="pad2">
+      <button data-k="r" aria-label="Climb">⤒</button><button data-k="f" aria-label="Descend">⤓</button>
+    </div>
+  </div>
+  <canvas id="chart" aria-label="Live safety margins"></canvas>
+</div>
+
+<style>
+aside{overflow-y:auto;background:var(--panel)}
+.tabs{display:flex;gap:6px;padding:10px 12px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--panel);z-index:2}
+.tabs button{flex:1}
+.sec{padding:14px 16px;display:none}.sec.show{display:block}
+.sec h2{font-size:24px;margin-bottom:8px}
+.sec p{margin:6px 0 10px;color:var(--dim)}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;font-size:15px;margin:8px 0 12px}
+kbd{font:600 13px "Chakra Petch",sans-serif;background:#3a2620;border:1px solid #5a3d33;border-radius:5px;padding:1px 6px}
+.gates{list-style:none;padding:0;margin:8px 0 12px}
+.gates li{display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--line)}
+.gates li.done{color:var(--ok)}.gates li.now{color:var(--gold);font-weight:600}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.log{font-size:14px;color:var(--dim);background:#1b1210;border:1px solid var(--line);border-radius:8px;padding:8px;height:120px;overflow-y:auto}
+.st{border:1px solid var(--line);border-radius:12px;padding:12px;margin:10px 0;background:#1f1512}
+.st h3{font-size:18px;color:var(--sky);margin-bottom:4px}
+.st p{margin:4px 0}
+#bubble{width:100%;height:120px;display:block;background:#160e0c;border-radius:10px;margin-top:8px}
+.steps{display:grid;gap:6px;margin-top:6px}
+.steps div{display:flex;gap:10px;align-items:baseline}
+.steps b{font:700 15px "Chakra Petch",sans-serif;color:var(--gold);min-width:20px}
+.st .v{font:600 14px "Chakra Petch",sans-serif;color:var(--gold)}
+.sl{display:grid;grid-template-columns:110px minmax(0,1fr) 54px;align-items:center;gap:8px;margin:6px 0;font-size:14px}
+.sl input{width:100%;accent-color:var(--coral)}
+.sl output{text-align:right;font:600 14px "Chakra Petch",sans-serif}
+.cond{font-size:14px;margin:4px 0}.cond.good{color:var(--ok)}
+h4{margin:14px 0 4px;font:700 16px "Chakra Petch",sans-serif;color:var(--gold)}
+@media(max-width:900px){.app{grid-template-columns:1fr;height:auto}.stage{height:78vh;border-right:0}aside{border-top:1px solid var(--line)}}
+</style>
+<aside>
+  <div class="tabs" role="tablist">
+    <button id="tMission" class="on">Fly</button><button id="tLearn">Learn</button><button id="tLab">Lab</button>
+  </div>
+
+  <section class="sec show" id="sMission">
+    <h2>Fly through the rings</h2>
+    <p>Fly through the four golden rings in order, then land on the green pad and stay there for 3 seconds. Don't hit the pillars. Your time keeps counting: try to beat your best.</p>
+    <div class="keys">
+      <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span>drive forward, left, back, right</span>
+      <span><kbd>R</kbd> <kbd>F</kbd></span><span>climb and descend</span>
+      <span><kbd>Q</kbd> <kbd>E</kbd> or drag</span><span>turn around</span>
+      <span><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></span><span>gust, cargo, rotor damage</span>
+      <span><kbd>P</kbd></span><span>pause</span>
+    </div>
+    <ul class="gates" id="gList"></ul>
+    <h4>Make it harder</h4>
+    <div class="row">
+      <button id="bGust">Gust of wind</button><button id="bLoad">Add cargo</button><button id="bFault">Damage a rotor</button><button id="bChaos">Surprise me</button>
+    </div>
+    <div class="row"><button id="bRestart">Start over</button><button id="bPause">Pause</button></div>
+    <p id="best">Best time: none yet</p>
+    <div class="log" id="log"></div>
+  </section>
+
+  <section class="sec" id="sLearn">
+    <h2>How the autopilot works</h2>
+    <div class="st"><h3>You pick the spot</h3><p>Your keys move an invisible target through the air. The drone's only job is to stay close to that target.</p></div>
+    <div class="st"><h3>An invisible safety bubble</h3>
+      <p>The autopilot doesn't try to be perfect. It keeps the drone inside a bubble around the target. Near the middle it stays relaxed; near the edge it pushes back harder and harder, so the drone can never slip out. Watch the gusts below.</p>
+      <canvas id="bubble" aria-label="Animation of a drone pushed by gusts inside a safety bubble"></canvas>
+    </div>
+    <div class="st"><h3>Four small steps, thousands of times a second</h3>
+      <div class="steps">
+        <div><b>1</b><span>Where am I compared with the target?</span></div>
+        <div><b>2</b><span>How fast should I move to get back?</span></div>
+        <div><b>3</b><span>Which way should I lean to move like that?</span></div>
+        <div><b>4</b><span>How hard should each rotor spin to lean?</span></div>
+      </div>
+      <p>Each step has its own bubble, and each one is faster than the step before it.</p>
+    </div>
+    <div class="st"><h3>It never weighs the drone</h3><p>Cargo, a damaged rotor or a gust changes how the drone moves, but not one line of the autopilot. It simply notices the drone drifting toward the edge of a bubble and pushes harder until it's back. Try it with the buttons on the Fly tab.</p></div>
+    <p>Want the numbers behind it? Open the Lab tab.</p>
+  </section>
+
+  <section class="sec" id="sLab">
+    <h2>Lab</h2>
+    <p><b>The basic idea.</b> When you press the keys, you are not flying the drone directly. You move a virtual tube: a ball of radius <span style="white-space:nowrap">$r$</span> whose centre <span style="white-space:nowrap">$c(t)$</span> follows your keys. The drone has to stay inside this tube at all times.</p><p>An approximation-free controller does that in four stages: position, velocity, attitude and angular velocity. Each stage builds the reference for the next one and keeps its own normalised error inside <span style="white-space:nowrap">$(-1,1)$.</span> It uses no model of the drone: no mass, no inertia, no wind, no rotor fault. The graphs under the flight view show the four errors live; the dashed lines are the funnel boundaries <span style="white-space:nowrap">$\pm1$.</span></p>
+    <div class="st eq"><h3>The key idea: $T(e)=\ln\frac{1+e}{1-e}$</h3>
+      <p>Every stage pushes back with <span style="white-space:nowrap">$T(e)$.</span> Near $e=0$ it is gentle; as $|e|\to1$ it grows without bound, so the error can never reach the funnel edge.</p></div>
+    <div class="st eq"><h3><span class="n">1</span> Position</h3>
+      <p>Stay inside the tube of radius $r$ around the moving centre <span style="white-space:nowrap">$c(t)$.</span></p>
+      <div class="m">$x=p-c(t)$</div><div class="m">$e_p=\dfrac{\|x\|}{r}$</div>
+      <div class="m">$v_r=-\kappa_1\,\Psi(e_p)\,\dfrac{x}{\|x\|}$</div>
+      <div class="v" id="L1"></div></div>
+    <div class="st eq"><h3><span class="n">2</span> Velocity &amp; thrust</h3>
+      <p>Track $v_r$ inside the velocity funnel <span style="white-space:nowrap">$\rho_v(t)$.</span> The thrust has a floor and the tilt is capped at <span style="white-space:nowrap">$\alpha_{\max}$.</span></p>
+      <div class="m">$e_v=\mathrm{diag}(\rho_v)^{-1}(v-v_r)$</div><div class="m">$z=\xi_v\,T(e_v)=[z_h^\top,\,z_3]^\top$</div>
+      <div class="m">$F^c_z=\sigma(F_0-\kappa_2 z_3)$</div><div class="m">$F^c_h=-\dfrac{\kappa_2\, z_h}{\sqrt{1+\mu^2}}$</div>
+      <div class="m">$b_{3d}=\dfrac{F^c}{\|F^c\|},\quad f=\dfrac{F^c_z}{b_{3,z}}$</div>
+      <div class="v" id="L2"></div></div>
+    <div class="st eq"><h3><span class="n">3</span> Attitude</h3>
+      <p>Build $R_d$ that points the thrust along <span style="white-space:nowrap">$b_{3d}$,</span> then stay in a geodesic ball of radius $\rho_R(t)$ around it.</p>
+      <div class="m">$R_d=[\,b_{1d}\ \ b_{2d}\ \ b_{3d}\,]$</div><div class="m">$x_R=\log(R_d^\top R)^\vee$</div>
+      <div class="m">$e_R=\dfrac{\|x_R\|}{\rho_R},\quad \Omega_r=-\kappa_3\,T(e_R)\,x_R$</div>
+      <div class="v" id="L3"></div></div>
+    <div class="st eq"><h3><span class="n">4</span> Angular velocity &amp; torque</h3>
+      <p>Track $\Omega_r$ inside the rate funnel <span style="white-space:nowrap">$\rho_\Omega(t)$.</span></p>
+      <div class="m">$e_\Omega=\mathrm{diag}(\rho_\Omega)^{-1}(\Omega-\Omega_r)$</div>
+      <div class="m">$u=-\kappa_4\,\xi_\Omega\,T(e_\Omega)$</div>
+      <div class="v" id="L4"></div></div>
+    <h4>Presets</h4>
+    <div class="row"><button id="pGood">Smooth</button><button id="pPoor">Wobbly</button><button id="pTight">Tight funnels</button></div>
+    <h4>Design constants</h4>
+    <div id="ctrlSl"></div>
+    <h4>Real drone (never used by the controller)</h4>
+    <div id="plantSl"></div>
+    <h4>Feasibility conditions</h4>
+    <div class="cond good" id="cP"></div>
+    <div class="cond good" id="cG"></div>
+    <div class="cond good" id="cX"></div>
+    <p class="small">(T3) and (T4) depend on bounds of <span style="white-space:nowrap">$g$,</span> $\bar d_v/m$ and thrust authority that the controller never uses; here they were checked numerically over every slider range, with wind, cargo and rotor damage.</p>
+    <p class="small">Added for the game, not in the paper: the centre $c(t)$ follows your keys with a speed cap from (P), an acceleration limit and a governor that slows it when an error passes 0.5; the heading $\psi_d$ turns at most 1.2 rad/s; and <span style="white-space:nowrap">$\kappa_1\le 4r$,</span> $\kappa_4\ge\kappa_3/4$ are enforced.</p>
+  </section>
+</aside>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+<script id="core">
+/* ===== Physics + approximation-free controller (no DOM) ===== */
+var Core = (function(){
+  const D2R = Math.PI/180;
+  const add=(a,b)=>[a[0]+b[0],a[1]+b[1],a[2]+b[2]], sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]];
+  const sc=(a,s)=>[a[0]*s,a[1]*s,a[2]*s], dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+  const cr=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+  const nrm=a=>Math.hypot(a[0],a[1],a[2]);
+  const mm=(A,B)=>{const C=new Array(9);for(let i=0;i<3;i++)for(let j=0;j<3;j++)C[3*i+j]=A[3*i]*B[j]+A[3*i+1]*B[3+j]+A[3*i+2]*B[6+j];return C};
+  const mtm=(A,B)=>{const C=new Array(9);for(let i=0;i<3;i++)for(let j=0;j<3;j++)C[3*i+j]=A[i]*B[j]+A[3+i]*B[3+j]+A[6+i]*B[6+j];return C};
+  const mv=(A,v)=>[A[0]*v[0]+A[1]*v[1]+A[2]*v[2],A[3]*v[0]+A[4]*v[1]+A[5]*v[2],A[6]*v[0]+A[7]*v[1]+A[8]*v[2]];
+  const inv3=A=>{const[a,b,c,d,e,f,g,h,i]=A,C0=e*i-f*h,C1=f*g-d*i,C2=d*h-e*g,det=a*C0+b*C1+c*C2;
+    return [C0/det,(c*h-b*i)/det,(b*f-c*e)/det,C1/det,(a*i-c*g)/det,(c*d-a*f)/det,C2/det,(b*g-a*h)/det,(a*e-b*d)/det]};
+  const I3=()=>[1,0,0,0,1,0,0,0,1];
+  function expSO3(w){const th=nrm(w);if(th<1e-12)return [1,-w[2],w[1],w[2],1,-w[0],-w[1],w[0],1];
+    const k=sc(w,1/th),s=Math.sin(th),c1=1-Math.cos(th),[x,y,z]=k;
+    return [1+c1*(x*x-1),-s*z+c1*x*y,s*y+c1*x*z, s*z+c1*x*y,1+c1*(y*y-1),-s*x+c1*y*z, -s*y+c1*x*z,s*x+c1*y*z,1+c1*(z*z-1)]}
+  function logv(R){const th=Math.acos(Math.min(1,Math.max(-1,(R[0]+R[4]+R[8]-1)/2)));if(th<1e-9)return[0,0,0];
+    const k=th/(2*Math.sin(th));return [k*(R[7]-R[5]),k*(R[2]-R[6]),k*(R[3]-R[1])]}
+  function ortho(R){let a=[R[0],R[3],R[6]],b=[R[1],R[4],R[7]];a=sc(a,1/nrm(a));b=sub(b,sc(a,dot(a,b)));b=sc(b,1/nrm(b));const c=cr(a,b);
+    return [a[0],b[0],c[0],a[1],b[1],c[1],a[2],b[2],c[2]]}
+  const Tm=e=>Math.log((1+e)/(1-e)), clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
+  function Psi(s,a){if(s<=-1)return -1;if(s>=1)return 1;const A=Math.exp(-1/Math.pow(s+1,a)),B=Math.exp(-1/Math.pow(1-s,a));return 2*A/(A+B)-1}
+  const funnel=(r0,ri,z,t)=>(r0-ri)*Math.exp(-z*t)+ri;
+
+  // controller settings (the only thing the controller sees, besides measurements)
+  const K = {k1:2.5,k2:0.3,k3:15,k4:3,a:0.9,F0:10,Fmin:2,ksp:2,amax:35,r:0.55,
+             rv0:0.6,rvi:0.5,zv:0.4,rR0:40,rRi:15,zR:0.4,rW0:3,rWi:1.5,zW:0.5};
+  // real drone (never read by ctrl)
+  const Pl = {m0:1.2,lamf:1.1,g:9.81,J0:[0.0123,2e-4,-1e-4,2e-4,0.0123,1.5e-4,-1e-4,1.5e-4,0.0224],
+              G0:[0.9,0.05,0,0,1.1,0.03,0.02,0,0.95],wind:1,payload:false,fault:false,health:0.55,gust:[0,0,0],gustT:0};
+
+  function softfloor(s){const q=K.ksp*(s-K.Fmin);return K.Fmin+(Math.max(q,0)+Math.log1p(Math.exp(-Math.abs(q))))/K.ksp}
+  const k1eff=()=>Math.min(K.k1,4*K.r), k4eff=()=>Math.max(K.k4,K.k3/4);
+  // tube speed cap from condition (P): k1 > speed + delta_bar (with margin)
+  const vmax=sp=>Math.min(sp,1.5,Math.max(0.2,k1eff()-K.rv0*Math.sqrt(3)-0.15));
+  let dPsi0 = 0; function refresh(){dPsi0=(Psi(1e-5,K.a)-Psi(-1e-5,K.a))/2e-5}
+  refresh();
+
+  function ctrl(tc,c,s,psi){
+    const eps=1e-9, x=sub(s.p,c), nx=nrm(x), ep=nx/K.r, k1=k1eff(), k4=k4eff();
+    const vr = ep<1e-6 ? sc(x,-k1/K.r*dPsi0) : sc(x,-k1*Psi(ep,K.a)/nx);
+    const rv=funnel(K.rv0,K.rvi,K.zv,tc);
+    const ev=sc(sub(s.v,vr),1/rv), z=ev.map(e=>{const q=clamp(e,-1+eps,1-eps);return 4/(rv*(1-q*q))*Tm(q)});
+    const Fz=softfloor(K.F0-K.k2*z[2]), am=K.amax*D2R;
+    const mu=K.k2*Math.hypot(z[0],z[1])/(Math.tan(am)*Fz), sq=1/Math.sqrt(1+mu*mu);
+    const F=[-K.k2*z[0]*sq,-K.k2*z[1]*sq,Fz], b3=sc(F,1/nrm(F));
+    const R=s.R, f=Fz/R[8];
+    const b1c=[Math.cos(psi),Math.sin(psi),0];
+    let b2=cr(b3,b1c); b2=sc(b2,1/nrm(b2)); const b1=cr(b2,b3);
+    const Rd=[b1[0],b2[0],b3[0],b1[1],b2[1],b3[1],b1[2],b2[2],b3[2]];
+    const xR=logv(mtm(Rd,R)), rR=funnel(K.rR0,K.rRi,K.zR,tc)*D2R, eR=nrm(xR)/rR;
+    const Wr=sc(xR,-K.k3*Tm(Math.min(eR,1-eps)));
+    const rW=funnel(K.rW0,K.rWi,K.zW,tc), eW=sc(sub(s.W,Wr),1/rW);
+    const u=eW.map(e=>{const q=clamp(e,-1+eps,1-eps);return -k4*4/(rW*(1-q*q))*Tm(q)});
+    return {f,u,ep,ev,eR,eW,vr,F,Wr,tiltCmd:Math.acos(b3[2])/D2R};
+  }
+
+  // wind acceleration (force per unit mass) acting on the drone
+  function windAcc(t){const w=Pl.wind;let a=sc([0.4*Math.sin(0.5*t),0.3*Math.cos(0.3*t),0.2*Math.sin(0.7*t)],w);
+    if(Pl.gustT>0)a=add(a,sc(Pl.gust,Math.sin(Math.PI*Pl.gustT/1.6)**2));return a;}
+  function plantStep(t,s,f,u,dt){
+    const m=Pl.m0*(Pl.payload?1.6:1), gam=Pl.lamf/m;
+    const J=Pl.J0.map(v=>v*(Pl.payload?1.4:1)), Ji=inv3(J);
+    const G=Pl.fault?Pl.G0.map((v,i)=>((i%3)===1?v*Pl.health:v)):Pl.G0;
+    const w=Pl.wind, dv=sc(windAcc(t),m);
+    const dW=sc([Math.sin(t),0.5*Math.cos(2*t),0.3],1e-3*w);
+    const b3=[s.R[2],s.R[5],s.R[8]];
+    const acc=add(add([0,0,-Pl.g],sc(dv,1/m)),sc(b3,gam*f));
+    const Wd=mv(Ji,add(add(sc(cr(s.W,mv(J,s.W)),-1),dW),mv(G,u)));
+    s.p=add(s.p,sc(s.v,dt)); s.v=add(s.v,sc(acc,dt)); s.R=mm(s.R,expSO3(sc(s.W,dt))); s.W=add(s.W,sc(Wd,dt));
+    if(Pl.gustT>0)Pl.gustT-=dt;
+  }
+  return {K,Pl,ctrl,plantStep,windAcc,refresh,ortho,I3,nrm,sub,mv,funnel,D2R,k1eff,k4eff,vmax};
+})();
+if (typeof module!=='undefined') module.exports=Core;
+</script>
+
+<script>
+{
+/* ===================== game + view ===================== */
+const {K,Pl,ctrl,plantStep,windAcc,refresh,ortho,I3,nrm,D2R,k1eff,k4eff,vmax}=Core;
+const $=id=>document.getElementById(id);
+
+// ----- course -----
+const GATES=[{x:6,y:2,z:2.2},{x:12,y:-3,z:3.0},{x:18,y:2.5,z:1.6},{x:24,y:-1,z:2.6}];
+const PAD={x:30,y:0,z:1.1,R:0.9};
+const RING=1.15;
+const PILLARS=[{x:3,y:-1.2,R:0.6},{x:9,y:0.2,R:0.75},{x:9.5,y:4.8,R:0.6},{x:15,y:-0.3,R:0.8},
+  {x:21,y:0,R:0.7,amp:3.2,w:0.7},{x:27,y:2.2,R:0.6},{x:13.5,y:-6.5,R:0.7},{x:26.5,y:-4,R:0.65,amp:2.0,w:1.1}];
+const PH=6, DRONE_R=0.35, FAULTY=1;
+const pillarPos=(P,t)=>[P.x,P.y+(P.amp?P.amp*Math.sin(P.w*t):0)];
+
+// ----- state -----
+let crashes=0, camYaw=0, S, c, cdot, tc, tg=0, gate=0, padHold, running, paused, psi, finished;
+let hist=[], keys={}, best=null, moved=false;
+try{best=JSON.parse(localStorage.getItem('tubepilot-best'))}catch(e){}
+const SPEED={max:1.2};
+function reset(full){
+  const cp = full||gate===0 ? {x:0,y:0,z:1.2} : GATES[gate-1];
+  if(full)camYaw=0;
+  const cy=Math.cos(camYaw),sy=Math.sin(camYaw);
+  S={p:[cp.x,cp.y,cp.z],v:[0,0,0],R:[cy,-sy,0,sy,cy,0,0,0,1],W:[0,0,0]};
+  c=[cp.x,cp.y,cp.z]; cdot=[0,0,0]; tc=0; padHold=0;
+  if(full){gate=0;tg=0;finished=false;crashes=0;Pl.payload=false;Pl.fault=false;Pl.gustT=0;}
+  psi=camYaw; running=true; hist=[]; trailPts.length=0;
+  syncChaos(); renderGates();
+}
+
+// ----- three.js scene -----
+const cv=$('gl'), view=$('view');
+let R3, scene, cam, drone, rotors=[], pillarMeshes=[], gateMeshes=[], trail, trailPts=[], crate, cable, wind, windPos, smoke, smokePos, smokeAge;
+const NW=500, NS=40;
+let ok3 = typeof THREE!=='undefined';
+if(ok3){
+  R3=new THREE.WebGLRenderer({canvas:cv,antialias:true,alpha:true});
+  R3.setPixelRatio(Math.min(2,devicePixelRatio)); R3.shadowMap.enabled=true;
+  scene=new THREE.Scene(); scene.fog=new THREE.Fog(0xc9745a,22,60);
+  cam=new THREE.PerspectiveCamera(60,1,0.1,200); cam.up.set(0,0,1);
+  scene.add(new THREE.HemisphereLight(0xffd9c2,0x3b2230,0.85));
+  const sun=new THREE.DirectionalLight(0xffe0b8,1.0); sun.position.set(-20,-14,26); sun.castShadow=true;
+  sun.shadow.mapSize.set(1024,1024); Object.assign(sun.shadow.camera,{left:-25,right:25,top:25,bottom:-25,far:90});
+  sun.target.position.set(15,0,0); scene.add(sun,sun.target);
+  const g=new THREE.Mesh(new THREE.PlaneGeometry(120,80),new THREE.MeshLambertMaterial({color:0x8a4b3a}));
+  g.position.set(15,0,0); g.receiveShadow=true; scene.add(g);
+  const grid=new THREE.GridHelper(80,40,0xa86a52,0x9a5a45); grid.rotation.x=Math.PI/2; grid.position.set(15,0,0.01); scene.add(grid);
+  for(let i=0;i<14;i++){const h=4+Math.random()*7,w=4+Math.random()*6;
+    const m=new THREE.Mesh(new THREE.CylinderGeometry(w*0.8,w,h,7),new THREE.MeshLambertMaterial({color:i%2?0x7a3e33:0x6b3530}));
+    const a=i/14*Math.PI*2; m.rotation.x=Math.PI/2; m.position.set(15+38*Math.cos(a),26*Math.sin(a),h/2); scene.add(m);}
+  PILLARS.forEach(P=>{const grp=new THREE.Group();
+    const m=new THREE.Mesh(new THREE.CylinderGeometry(P.R,P.R*1.08,PH,28),new THREE.MeshLambertMaterial({color:P.amp?0xd9583c:0xb8442f}));
+    m.rotation.x=Math.PI/2; m.position.z=PH/2; m.castShadow=true; grp.add(m);
+    for(let k=1;k<PH;k+=1.2){const b=new THREE.Mesh(new THREE.CylinderGeometry(P.R*1.01,P.R*1.01,0.18,28),new THREE.MeshLambertMaterial({color:0xf1d3b3}));b.rotation.x=Math.PI/2;b.position.z=k;grp.add(b);}
+    scene.add(grp); pillarMeshes.push(grp);});
+  GATES.forEach((G0)=>{const m=new THREE.Mesh(new THREE.TorusGeometry(RING,0.08,12,48),new THREE.MeshBasicMaterial({color:0xffd27a}));
+    m.rotation.y=Math.PI/2; m.position.set(G0.x,G0.y,G0.z); scene.add(m); gateMeshes.push(m);
+    const post=new THREE.Mesh(new THREE.CylinderGeometry(0.05,0.05,G0.z-RING,8),new THREE.MeshLambertMaterial({color:0x5a3d33}));
+    post.rotation.x=Math.PI/2; post.position.set(G0.x,G0.y,(G0.z-RING)/2); scene.add(post);});
+  const pad=new THREE.Mesh(new THREE.CylinderGeometry(PAD.R,PAD.R,0.12,40),new THREE.MeshLambertMaterial({color:0x2e7a6a}));
+  pad.rotation.x=Math.PI/2; pad.position.set(PAD.x,PAD.y,0.06); scene.add(pad);
+  const pr=new THREE.Mesh(new THREE.TorusGeometry(PAD.R,0.05,8,40),new THREE.MeshBasicMaterial({color:0x9fe0b0}));
+  pr.position.set(PAD.x,PAD.y,0.13); scene.add(pr);
+  // drone
+  drone=new THREE.Group();
+  const body=new THREE.Mesh(new THREE.BoxGeometry(0.2,0.2,0.08),new THREE.MeshLambertMaterial({color:0x2b2b33})); body.castShadow=true; drone.add(body);
+  const dome=new THREE.Mesh(new THREE.SphereGeometry(0.07,16,10,0,Math.PI*2,0,Math.PI/2),new THREE.MeshLambertMaterial({color:0x9be7ff}));
+  dome.rotation.x=Math.PI/2; dome.position.z=0.04; drone.add(dome);
+  const L=0.3;
+  [45,135,225,315].forEach((a,i)=>{const r=a*D2R, px=L*Math.cos(r), py=L*Math.sin(r);
+    const arm=new THREE.Mesh(new THREE.BoxGeometry(L,0.035,0.025),new THREE.MeshLambertMaterial({color:(i===0||i===3)?0xff7a59:0x3a3a44}));
+    arm.position.set(px/2,py/2,0); arm.rotation.z=r; arm.castShadow=true; drone.add(arm);
+    const mot=new THREE.Mesh(new THREE.CylinderGeometry(0.03,0.03,0.05,12),new THREE.MeshLambertMaterial({color:0x111111}));
+    mot.rotation.x=Math.PI/2; mot.position.set(px,py,0.02); drone.add(mot);
+    const disk=new THREE.Mesh(new THREE.CircleGeometry(0.13,28),new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:0.22,side:THREE.DoubleSide,depthWrite:false}));
+    disk.position.set(px,py,0.05); drone.add(disk);
+    const blade=new THREE.Mesh(new THREE.BoxGeometry(0.25,0.024,0.008),new THREE.MeshLambertMaterial({color:0xffd27a}));
+    blade.position.set(px,py,0.054); drone.add(blade); rotors.push({blade,disk,dir:i%2?1:-1,pos:[px,py,0.05]});});
+  [[1,1],[-1,1],[-1,-1],[1,-1]].forEach(([a,b])=>{const leg=new THREE.Mesh(new THREE.CylinderGeometry(0.008,0.008,0.12,6),new THREE.MeshLambertMaterial({color:0x555555}));
+    leg.rotation.x=Math.PI/2; leg.position.set(0.07*a,0.07*b,-0.09); drone.add(leg);});
+  // cargo crate on a cable (shown when cargo is on)
+  crate=new THREE.Group();
+  const box=new THREE.Mesh(new THREE.BoxGeometry(0.16,0.16,0.14),new THREE.MeshLambertMaterial({color:0xc08a4a})); box.position.z=-0.42; box.castShadow=true; crate.add(box);
+  [[0.08,0.08],[-0.08,0.08],[0.08,-0.08],[-0.08,-0.08]].forEach(([a,b])=>{const st=new THREE.Mesh(new THREE.BoxGeometry(0.012,0.012,0.15),new THREE.MeshLambertMaterial({color:0x6b4423}));st.position.set(a,b,-0.42);crate.add(st);});
+  const cg=new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0,0,-0.05),new THREE.Vector3(0,0,-0.35)]);
+  cable=new THREE.Line(cg,new THREE.LineBasicMaterial({color:0x222222})); crate.add(cable);
+  crate.visible=false; drone.add(crate);
+  scene.add(drone);
+  trail=new THREE.Line(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:0xfff1e0,transparent:true,opacity:0.6}));
+  scene.add(trail);
+  // wind streaks around the drone
+  windPos=new Float32Array(NW*6);
+  wind=new THREE.LineSegments(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:0xffffff,transparent:true,opacity:0.35,depthWrite:false}));
+  wind.geometry.setAttribute('position',new THREE.BufferAttribute(windPos,3));
+  wind.userData.p=[]; for(let i=0;i<NW;i++)wind.userData.p.push([Math.random()*18-9,Math.random()*18-9,Math.random()*6]);
+  wind.frustumCulled=false; scene.add(wind);
+  // smoke from the damaged rotor
+  smokePos=new Float32Array(NS*3); smokeAge=new Float32Array(NS).fill(9);
+  const pc=document.createElement('canvas');pc.width=pc.height=64;const pg=pc.getContext('2d');const rg=pg.createRadialGradient(32,32,2,32,32,30);
+  rg.addColorStop(0,'rgba(90,90,90,1)');rg.addColorStop(1,'rgba(90,90,90,0)');pg.fillStyle=rg;pg.fillRect(0,0,64,64);
+  smoke=new THREE.Points(new THREE.BufferGeometry(),new THREE.PointsMaterial({map:new THREE.CanvasTexture(pc),size:0.22,transparent:true,opacity:0.7,depthWrite:false}));
+  smoke.geometry.setAttribute('position',new THREE.BufferAttribute(smokePos,3)); smoke.frustumCulled=false; scene.add(smoke);
+}
+function resize(){const w=view.clientWidth,h=view.clientHeight;if(ok3){R3.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();}
+  const ch=$('chart');ch.width=Math.max(1,ch.clientWidth*devicePixelRatio);ch.height=Math.max(1,ch.clientHeight*devicePixelRatio);
+  const bc=$('bubble');bc.width=bc.clientWidth*devicePixelRatio;bc.height=bc.clientHeight*devicePixelRatio;}
+const ro=new ResizeObserver(resize); ro.observe(view); ro.observe($('chart')); ro.observe($('bubble'));
+
+// ----- input -----
+const map={arrowup:'w',arrowdown:'s',arrowleft:'a',arrowright:'d',' ':'r',shift:'f'};
+addEventListener('keydown',e=>{if(e.target.tagName==='INPUT')return;const k=map[e.key.toLowerCase()]||e.key.toLowerCase();
+  if('wasdrfqe'.includes(k)&&k.length===1){keys[k]=true;e.preventDefault();}
+  if(k==='1')gust(); if(k==='2')toggleLoad(); if(k==='3')toggleFault(); if(k==='p')togglePause();});
+addEventListener('keyup',e=>{const k=map[e.key.toLowerCase()]||e.key.toLowerCase();keys[k]=false;});
+document.querySelectorAll('.pad button').forEach(b=>{const k=b.dataset.k;
+  b.addEventListener('pointerdown',e=>{keys[k]=true;e.preventDefault();});
+  ['pointerup','pointerleave','pointercancel'].forEach(ev=>b.addEventListener(ev,()=>keys[k]=false));});
+let drag=null;
+view.addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;view.focus({preventScroll:true});drag=e.clientX;});
+document.querySelectorAll('aside button').forEach(b=>b.addEventListener('click',()=>view.focus({preventScroll:true})));
+addEventListener('pointerup',()=>drag=null);
+addEventListener('pointermove',e=>{if(drag!==null){camYaw-=(e.clientX-drag)*0.006;drag=e.clientX;}});
+
+// ----- messages / log -----
+let msgT=0;
+function say(big,small){$('msg').innerHTML='';const d=document.createElement('div');d.textContent=big;const s=document.createElement('small');s.textContent=small||'';d.appendChild(s);$('msg').appendChild(d);$('msg').style.opacity=1;msgT=2.6;}
+function log(t){const p=document.createElement('div');p.textContent=`${tg.toFixed(1)} s · ${t}`;$('log').prepend(p);}
+
+// ----- challenges -----
+function gust(){const a=Math.random()*Math.PI*2;Pl.gust=[2.4*Math.cos(a),2.4*Math.sin(a),(Math.random()-0.5)*1.2];Pl.gustT=1.6;
+  log('A strong gust hits the drone. The autopilot was not warned.');say('Gust of wind!','watch the streaks');}
+function toggleLoad(){Pl.payload=!Pl.payload;log(Pl.payload?'Cargo attached: the drone is 60% heavier. Same autopilot.':'Cargo dropped.');say(Pl.payload?'Cargo attached':'Cargo dropped',Pl.payload?'60% heavier, the autopilot was not told':'');syncChaos();}
+function toggleFault(){Pl.fault=!Pl.fault;log(Pl.fault?`One rotor is damaged and gives ${Math.round(Pl.health*100)}% of its push.`:'Rotor repaired.');say(Pl.fault?'Rotor damaged':'Rotor repaired',Pl.fault?'the autopilot was not told':'');syncChaos();}
+function syncChaos(){$('bLoad').classList.toggle('on',Pl.payload);$('bFault').classList.toggle('on',Pl.fault);
+  $('fxLoad').classList.toggle('show',Pl.payload);$('fxFault').classList.toggle('show',Pl.fault);
+  if(crate)crate.visible=Pl.payload;}
+let chaosT=0, chaosOn=false;
+$('bGust').onclick=gust;$('bLoad').onclick=toggleLoad;$('bFault').onclick=toggleFault;
+$('bChaos').onclick=()=>{chaosOn=!chaosOn;$('bChaos').classList.toggle('on',chaosOn);log(chaosOn?'Surprise mode: something happens every 6 s.':'Surprise mode off.');};
+$('bRestart').onclick=()=>{reset(true);log('New run.');};
+function togglePause(){paused=!paused;$('bPause').textContent=paused?'Resume':'Pause';}
+$('bPause').onclick=togglePause;
+
+// ----- rings list -----
+function renderGates(){
+  $('gList').innerHTML=GATES.map((G0,i)=>`<li class="${i<gate?'done':i===gate?'now':''}"><span>Ring ${i+1}</span><span>${i<gate?'done':i===gate?'next':''}</span></li>`).join('')
+   +`<li class="${gate===GATES.length&&!finished?'now':finished?'done':''}"><span>Land and stay 3 s</span><span>${finished?'done':''}</span></li>`;
+  $('best').textContent=best?`Best time: ${best.toFixed(1)} s`:'Best time: none yet';
+  gateMeshes.forEach((m,i)=>{m.material.color.setHex(i<gate?0x7a6a55:i===gate?0xffd27a:0xc9a36a);m.scale.setScalar(i===gate?1.08:1);});
+}
+
+// ----- tabs -----
+const tabs=[['tMission','sMission'],['tLearn','sLearn'],['tLab','sLab']];
+tabs.forEach(([b,s])=>$(b).onclick=()=>{tabs.forEach(([b2,s2])=>{$(b2).classList.toggle('on',b2===b);$(s2).classList.toggle('show',s2===s);});
+  document.body.classList.toggle('lab',s==='sLab');setTimeout(resize,50);});
+
+// ----- lab sliders -----
+const CS=[['k1','κ<sub>1</sub> position gain',1.5,2.5,0.1],['k2','κ<sub>2</sub> velocity gain',0.3,0.5,0.01],['k3','κ<sub>3</sub> attitude gain',10,25,0.5],['k4','κ<sub>4</sub> rate gain',2.5,6.5,0.1],
+  ['amax','α<sub>max</sub> tilt cap (°)',35,45,1],['r','r tube radius (m)',0.5,1.0,0.05],['rvi','ρ<sub>v,∞</sub> (m/s)',0.35,0.6,0.01],['rRi','ρ<sub>R,∞</sub> (°)',10,25,1]];
+const PS=[['wind','wind d<sub>v</sub> strength',0,1.5,0.1],['health','damaged rotor (column of G)',0.4,1,0.05],['speed','tube speed limit (m/s)',0.4,1.5,0.1]];
+function slRow(list,obj,id){$(id).innerHTML=list.map(([k,l,a,b,s])=>`<label class="sl"><span>${l}</span><input type="range" id="s_${k}" min="${a}" max="${b}" step="${s}" value="${k==='speed'?SPEED.max:obj[k]}"><output id="o_${k}"></output></label>`).join('');
+  list.forEach(([k])=>{const el=$('s_'+k),o=$('o_'+k);const up=()=>{const v=+el.value;if(k==='speed')SPEED.max=v;else obj[k]=v;o.textContent=v;conds();save();};el.addEventListener('input',up);o.textContent=el.value;});}
+slRow(CS,K,'ctrlSl'); slRow(PS,Pl,'plantSl');
+function setK(v){Object.assign(K,v);CS.forEach(([k])=>{$('s_'+k).value=K[k];$('o_'+k).textContent=K[k];});conds();save();}
+$('pGood').onclick=()=>{setK({k1:2.5,k2:0.3,k3:15,k4:3,rvi:0.5,rRi:15});log('Smooth: κ3 ≫ κ2, so each inner stage is much faster than the one outside it.');};
+$('pPoor').onclick=()=>{setK({k1:2.5,k2:0.45,k3:10,k4:2.5,rvi:0.4,rRi:15});log('Wobbly: κ2 up, κ3 down, so the stages are closer in speed. The drone rocks more, but every e stays in (−1,1).');};
+$('pTight').onclick=()=>{setK({k1:2.5,k2:0.3,k3:15,k4:3.8,rvi:0.35,rRi:10});log('Tight funnels: smaller ρv,∞ and ρR,∞, so T(e) acts earlier and the controller works harder.');};
+function conds(){const dbar=K.rv0*Math.sqrt(3), v=vmax(SPEED.max), k1=k1eff();
+  $('cP').textContent=`(P)  κ1 = ${k1.toFixed(2)} > ċ̄ + δ̄ = ${v.toFixed(2)} + ${dbar.toFixed(2)} = ${(v+dbar).toFixed(2)}  ✓`;
+  const ab=K.amax+K.rR0; $('cG').textContent=`(G)  ᾱ = αmax + θ̄ = ${K.amax}° + ${K.rR0}° = ${ab}° < 90°  ✓`;
+  $('cX').textContent=`Gains in use: κ1 = ${k1.toFixed(2)}, κ2 = ${K.k2}, κ3 = ${K.k3}, κ4 = ${k4eff().toFixed(2)}`;}
+function save(){try{localStorage.setItem('tubepilot-k',JSON.stringify({K:{k1:K.k1,k2:K.k2,k3:K.k3,k4:K.k4,amax:K.amax,r:K.r,rvi:K.rvi,rRi:K.rRi},speed:SPEED.max,wind:Pl.wind,health:Pl.health}))}catch(e){}}
+function boot(d){
+  let st=d&&d.K?d:null; if(!st){try{st=JSON.parse(localStorage.getItem('tubepilot-k'))}catch(e){}}
+  if(st&&st.K){Object.assign(K,st.K);SPEED.max=st.speed||SPEED.max;Pl.wind=st.wind??Pl.wind;Pl.health=st.health??Pl.health;}
+  [...CS,...PS].forEach(([k,,a,b])=>{let v=k==='speed'?SPEED.max:(k in K?K[k]:Pl[k]);v=Math.min(b,Math.max(a,+v||a));
+    if(k==='speed')SPEED.max=v;else if(k in K)K[k]=v;else Pl[k]=v;$('s_'+k).value=v;$('o_'+k).textContent=v;});
+  conds(); reset(true); log('Click the flight view and drive with W A S D. The autopilot does the rest.');
+}
+window.claude?.hot?.snapshot?.(()=>({K:{k1:K.k1,k2:K.k2,k3:K.k3,k4:K.k4,amax:K.amax,r:K.r,rvi:K.rvi,rRi:K.rRi},speed:SPEED.max,wind:Pl.wind,health:Pl.health}));
+
+// ----- simulation step -----
+const DT=0.0002;
+let gov=1, last=performance.now(), L={ep:0,ev:[0,0,0],eR:0,eW:[0,0,0],f:0,u:[0,0,0],tiltCmd:0,vr:[0,0,0],F:[0,0,1],Wr:[0,0,0]}, histT=0;
+function stepGame(dt){
+  if(keys.q)camYaw+=1.2*dt; if(keys.e)camYaw-=1.2*dt;
+  const fw=[Math.cos(camYaw),Math.sin(camYaw)], rt=[Math.sin(camYaw),-Math.cos(camYaw)];
+  const ix=(keys.w?1:0)-(keys.s?1:0), iy=(keys.d?1:0)-(keys.a?1:0), iz=(keys.r?1:0)-(keys.f?1:0);
+  if((ix||iy||iz)&&!moved){moved=true;$('hint').style.opacity=0;}
+  let vc=[ix*fw[0]+iy*rt[0], ix*fw[1]+iy*rt[1], iz];
+  const n=nrm(vc); if(n>1)vc=vc.map(v=>v/n);
+  const vtop=vmax(SPEED.max);
+  let dpsi=camYaw-psi; dpsi=Math.atan2(Math.sin(dpsi),Math.cos(dpsi)); psi+=Math.max(-1.2*dt,Math.min(1.2*dt,dpsi));
+  // the target moves at the same small step as the drone (smooth), and waits when the drone lags
+  const steps=Math.round(dt/DT), lim=2.5*DT;
+  for(let i=0;i<steps;i++){
+    const eMax=Math.max(L.ep,...L.ev.map(Math.abs),L.eR); gov=Math.min(1,Math.max(0,(0.85-eMax)/0.35));
+    let dv=[0,1,2].map(j=>vc[j]*vtop*gov-cdot[j]); const nd=nrm(dv); if(nd>lim)dv=dv.map(v=>v*lim/nd);
+    cdot=cdot.map((v,j)=>v+dv[j]); c=c.map((v,j)=>v+cdot[j]*DT);
+    if(c[2]<K.r+0.3){c[2]=K.r+0.3;cdot[2]=Math.max(0,cdot[2]);} if(c[2]>5.2){c[2]=5.2;cdot[2]=Math.min(0,cdot[2]);}
+    if(c[0]<-4||c[0]>34){c[0]=Math.min(34,Math.max(-4,c[0]));cdot[0]=0;} if(c[1]<-10||c[1]>10){c[1]=Math.min(10,Math.max(-10,c[1]));cdot[1]=0;}
+    L=ctrl(tc,c,S,psi); plantStep(tg,S,L.f,L.u,DT); tc+=DT; tg+=DT;
+  }
+  S.R=ortho(S.R);
+  if(chaosOn){chaosT+=dt;if(chaosT>6){chaosT=0;const r=Math.random();if(r<0.5)gust();else if(r<0.75)toggleLoad();else toggleFault();}}
+  if(!isFinite(S.p[0])){reset(false);return;}
+  // crash: the drone touches a pillar or the ground
+  for(const P of PILLARS){const [px,py]=pillarPos(P,tg);
+    if(Math.hypot(S.p[0]-px,S.p[1]-py)<P.R+DRONE_R&&S.p[2]<PH){say('Crash!','you hit a pillar: back to the last ring');log('Crash into a pillar.');crashes++;reset(false);return;}}
+  if(S.p[2]<0.15){say('Crash!','too low: back to the last ring');log('Hit the ground.');crashes++;reset(false);return;}
+  // rings and landing
+  if(!finished){
+    if(gate<GATES.length){const G0=GATES[gate];
+      if(Math.abs(S.p[0]-G0.x)<0.12&&Math.hypot(S.p[1]-G0.y,S.p[2]-G0.z)<RING-0.12){gate++;say(`Ring ${gate}!`,`${tg.toFixed(1)} s`);log(`Ring ${gate} at ${tg.toFixed(1)} s.`);renderGates();}
+    } else {
+      const onPad=Math.hypot(S.p[0]-PAD.x,S.p[1]-PAD.y)<PAD.R-0.15&&S.p[2]<PAD.z+0.5; padHold=onPad?padHold+dt:0;
+      if(padHold>=3){finished=true;const tt=tg;const nb=!best||tt<best;if(nb){best=tt;try{localStorage.setItem('tubepilot-best',JSON.stringify(best))}catch(e){}}
+        say(`Landed! ${tt.toFixed(1)} s`,nb?'new best time':`best ${best.toFixed(1)} s`);log(`Finished in ${tt.toFixed(1)} s with ${crashes} crash${crashes===1?'':'es'}.`);renderGates();}
+    }
+  }
+  histT+=dt; if(histT>1/30){histT=0;hist.push([L.ep,...L.ev,L.eR,...L.eW]);if(hist.length>300)hist.shift();}
+}
+
+// ----- drawing -----
+const tmpM=ok3?new THREE.Matrix4():null, scM=ok3?new THREE.Matrix4().makeScale(1.45,1.45,1.45):null;
+const camPos=ok3?new THREE.Vector3(-4,0,3):null;
+function draw(dt){
+  if(!ok3)return;
+  const R=S.R, p=S.p;
+  tmpM.set(R[0],R[1],R[2],p[0], R[3],R[4],R[5],p[1], R[6],R[7],R[8],p[2], 0,0,0,1);
+  tmpM.multiply(scM); drone.matrixAutoUpdate=false; drone.matrix.copy(tmpM);
+  const flick=Math.sin(tg*30)>0;
+  rotors.forEach((r,i)=>{const bad=Pl.fault&&i===FAULTY;
+    r.blade.rotation.z+=r.dir*(bad?0.35:0.9+0.05*L.f);
+    r.disk.material.color.setHex(bad?(flick?0xff5533:0x882211):0xffffff);});
+  pillarMeshes.forEach((m,i)=>{const [x,y]=pillarPos(PILLARS[i],tg);m.position.set(x,y,0);});
+  gateMeshes.forEach((m,i)=>{if(i===gate)m.rotation.x+=0.01;});
+  trailPts.push(p[0],p[1],p[2]); if(trailPts.length>3*600)trailPts.splice(0,3);
+  trail.geometry.setAttribute('position',new THREE.Float32BufferAttribute(trailPts,3));
+  // wind streaks: move with the wind, wrap around the drone
+  const wa=windAcc(tg), wv=[wa[0]*4,wa[1]*4,wa[2]*2], sp=Math.hypot(wv[0],wv[1],wv[2]), len=0.12+0.06*sp;
+  const gusting=Pl.gustT>0; wind.material.opacity=Math.min(0.75,0.12+0.07*sp); $('fxWind').classList.toggle('show',gusting);
+  const P0=wind.userData.p;
+  for(let i=0;i<NW;i++){const q=P0[i];
+    for(let j=0;j<3;j++)q[j]+=wv[j]*dt;
+    for(let j=0;j<2;j++){const d=q[j]-p[j];if(d>9)q[j]-=18;if(d<-9)q[j]+=18;}
+    if(q[2]>6)q[2]-=6; if(q[2]<0)q[2]+=6;
+    const o=i*6, s=sp>1e-6?len/sp:0;
+    windPos[o]=q[0];windPos[o+1]=q[1];windPos[o+2]=q[2];
+    windPos[o+3]=q[0]-wv[0]*s;windPos[o+4]=q[1]-wv[1]*s;windPos[o+5]=q[2]-wv[2]*s;}
+  wind.geometry.attributes.position.needsUpdate=true;
+  // smoke from the damaged rotor
+  for(let i=0;i<NS;i++){smokeAge[i]+=dt;
+    if(smokeAge[i]>1.2&&Pl.fault&&Math.random()<0.15){const rp=rotors[FAULTY].pos, w=[R[0]*rp[0]*1.45+R[1]*rp[1]*1.45+R[2]*rp[2]*1.45,R[3]*rp[0]*1.45+R[4]*rp[1]*1.45+R[5]*rp[2]*1.45,R[6]*rp[0]*1.45+R[7]*rp[1]*1.45+R[8]*rp[2]*1.45];
+      smokePos[3*i]=p[0]+w[0];smokePos[3*i+1]=p[1]+w[1];smokePos[3*i+2]=p[2]+w[2];smokeAge[i]=0;}
+    else if(smokeAge[i]<=1.2){smokePos[3*i]+=wv[0]*dt*0.5;smokePos[3*i+1]+=wv[1]*dt*0.5;smokePos[3*i+2]+=0.5*dt;}
+    else smokePos[3*i+2]=-50;}
+  smoke.geometry.attributes.position.needsUpdate=true;
+  // camera follows the drone from behind
+  const fx=Math.cos(camYaw), fy=Math.sin(camYaw);
+  camPos.set(p[0]-4.2*fx,p[1]-4.2*fy,p[2]+1.7);
+  cam.position.lerp(camPos,0.1); cam.lookAt(p[0]+1.2*fx,p[1]+1.2*fy,p[2]);
+  R3.render(scene,cam);
+}
+const LANES=[['e_p  (position)',[0],['#ffd27a']],['e_v  (velocity, x y z)',[1,2,3],['#ff7a59','#ffb38a','#f6ece6']],['e_R  (attitude)',[4],['#9be7ff']],['e_Ω  (rate, x y z)',[5,6,7],['#9fe0b0','#c4f0cf','#6fbf8a']]];
+function drawChart(){
+  if(!document.body.classList.contains('lab'))return;
+  const ch=$('chart'),x=ch.getContext('2d'),W=ch.width,H=ch.height,dp=devicePixelRatio,lw=W/4;
+  x.clearRect(0,0,W,H); x.font=`${13*dp}px Inter,sans-serif`;
+  LANES.forEach(([name,idx,cols],k)=>{
+    const x0=k*lw+8*dp,w=lw-16*dp,top=24*dp,h=H-34*dp,ym=top+h/2,yy=v=>ym-v*h/2*0.92;
+    x.fillStyle='#c9b3a8';x.fillText(name,x0,16*dp);
+    x.strokeStyle='#ff7a59';x.setLineDash([5*dp,4*dp]);x.lineWidth=dp;x.beginPath();x.moveTo(x0,yy(1));x.lineTo(x0+w,yy(1));x.moveTo(x0,yy(-1));x.lineTo(x0+w,yy(-1));x.stroke();
+    x.setLineDash([]);x.strokeStyle='#3b2a24';x.beginPath();x.moveTo(x0,ym);x.lineTo(x0+w,ym);x.stroke();
+    idx.forEach((j,q)=>{x.strokeStyle=cols[q];x.lineWidth=1.8*dp;x.beginPath();
+      hist.forEach((hh,i)=>{const px=x0+w*i/300,py=yy(Math.max(-1.05,Math.min(1.05,hh[j])));i?x.lineTo(px,py):x.moveTo(px,py);});x.stroke();});
+  });
+}
+// ----- Learn: bubble animation (a drone in a 1-D safety bubble) -----
+const B={x:0,v:0,g:0,gT:0};
+function drawBubble(dt){
+  if(!$('sLearn').classList.contains('show'))return;
+  const cvb=$('bubble'),x=cvb.getContext('2d'),W=cvb.width,H=cvb.height,dp=devicePixelRatio;
+  // physics: random gusts push, the autopilot pushes back with ln((1+e)/(1-e))
+  B.gT-=dt; if(B.gT<=0){B.g=(Math.random()<0.5?-1:1)*(2+Math.random()*4);B.gT=0.8+Math.random()*1.6;}
+  const n=Math.max(1,Math.round(dt/0.002));
+  for(let i=0;i<n;i++){const e=Math.max(-0.999,Math.min(0.999,B.x)), push=-1.2*Math.log((1+e)/(1-e));
+    B.v+=(B.g+4*push-2.2*B.v)*dt/n; B.x+=B.v*dt/n;}
+  const e=B.x, push=-Math.log((1+e)/(1-e));
+  x.clearRect(0,0,W,H);
+  const cx=W/2, cy=H*0.52, rw=W*0.4;
+  // bubble with a red edge zone
+  const grd=x.createLinearGradient(cx-rw,0,cx+rw,0);
+  grd.addColorStop(0,'rgba(255,122,89,.55)');grd.addColorStop(0.18,'rgba(155,231,255,.12)');grd.addColorStop(0.82,'rgba(155,231,255,.12)');grd.addColorStop(1,'rgba(255,122,89,.55)');
+  x.fillStyle=grd;x.beginPath();x.ellipse(cx,cy,rw,H*0.3,0,0,Math.PI*2);x.fill();
+  x.strokeStyle='#9be7ff';x.lineWidth=2*dp;x.stroke();
+  x.fillStyle='#ffd27a';x.beginPath();x.arc(cx,cy,3*dp,0,Math.PI*2);x.fill();
+  // gust arrow
+  x.font=`${13*dp}px Inter,sans-serif`;x.fillStyle='#c9b3a8';x.textAlign='center';
+  x.fillText(B.g>0?'gust pushing right →':'← gust pushing left',cx,14*dp);
+  // drone dot
+  const dx=cx+e*rw;
+  x.fillStyle='#f6ece6';x.beginPath();x.arc(dx,cy,9*dp,0,Math.PI*2);x.fill();
+  // push-back arrow, grows near the edge
+  const pl=Math.max(-1,Math.min(1,push/3))*rw*0.6;
+  x.strokeStyle='#ff7a59';x.lineWidth=4*dp;x.beginPath();x.moveTo(dx,cy+20*dp);x.lineTo(dx+pl,cy+20*dp);x.stroke();
+  if(Math.abs(pl)>4*dp){x.fillStyle='#ff7a59';x.beginPath();const s=Math.sign(pl);x.moveTo(dx+pl+s*8*dp,cy+20*dp);x.lineTo(dx+pl,cy+14*dp);x.lineTo(dx+pl,cy+26*dp);x.fill();}
+  x.fillStyle='#f6ece6';x.textAlign='left';x.fillText('autopilot push',8*dp,H-10*dp);
+  x.textAlign='right';x.fillText('target in the middle',W-8*dp,H-10*dp);
+}
+function hud(){
+  $('hGate').textContent=gate>=GATES.length?'land':`${gate+1}/${GATES.length}`;
+  $('hTime').textContent=tg.toFixed(1)+(finished?' ✓':'');
+  $('hHgt').textContent=S.p[2].toFixed(1);
+  $('hTilt').textContent=Math.round(Math.acos(Math.min(1,S.R[8]))/D2R);
+  const f2=v=>v.toFixed(2), vec=a=>'['+a.map(f2).join(', ')+']';
+  $('L1').textContent=`e_p = ${f2(L.ep)}   ‖v_r‖ = ${f2(nrm(L.vr))} m/s   governor ${Math.round(gov*100)}%`;
+  $('L2').textContent=`e_v = ${vec(L.ev)}\nf = ${L.f.toFixed(1)}   ∠(b3d, e3) = ${L.tiltCmd.toFixed(0)}°`;
+  $('L3').textContent=`e_R = ${f2(L.eR)}   ‖Ω_r‖ = ${f2(nrm(L.Wr))} rad/s`;
+  $('L4').textContent=`e_Ω = ${vec(L.eW)}\nu = [${L.u.map(v=>v.toFixed(3)).join(', ')}] N·m`;
+}
+let hudT=0;
+function loop(now){
+  let dt=Math.min(0.05,(now-last)/1000); last=now;
+  dt=Math.round(dt/DT)*DT;
+  if(!paused&&running&&dt>0)stepGame(dt);
+  if(msgT>0){msgT-=dt;if(msgT<=0)$('msg').style.opacity=0;}
+  draw(paused?0:dt); drawBubble(dt); hudT+=dt; if(hudT>0.1){hudT=0;hud();drawChart();}
+  requestAnimationFrame(loop);
+}
+window.claude?.hot?.ready ? window.claude.hot.ready(boot) : boot(window.claude?.hot?.data??{});
+resize();
+if(!ok3)say('3D view could not load','the autopilot still runs');
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
